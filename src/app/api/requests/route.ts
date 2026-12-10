@@ -51,7 +51,11 @@ export async function POST(request: Request) {
 
     const res = await persistEmergencyRequest(parsed.data, auth.coordinator);
     return NextResponse.json(res, { status: 200 });
-  } catch {
+  } catch (err) {
+    console.error(
+      "[api/requests] Persistence failed:",
+      err instanceof Error ? err.message : "Unknown error"
+    );
     return NextResponse.json(
       { error: "Failed to persist emergency request." },
       { status: 500 }

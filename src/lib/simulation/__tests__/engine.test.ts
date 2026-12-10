@@ -144,4 +144,70 @@ describe("Disaster Disruption Simulation & Stability-Aware Replanning", () => {
     expect(runA.lastStability).toEqual(runB.lastStability);
     expect(runA.comparisons).toEqual(runB.comparisons);
   });
+
+  it("preserves non-flood-capable leg under MODERATE and HIGH but removes/reassigns it when weather escalates to SEVERE_CREST", () => {
+    const initialSnapshot = createInitialSimulationSnapshot();
+    const moderateSnapshot = {
+      ...initialSnapshot,
+      scenarioState: {
+        ...initialSnapshot.scenarioState,
+        weatherSeverity: {
+          ...initialSnapshot.scenarioState.weatherSeverity!,
+          floodSeverityLevel: "MODERATE" as const,
+          riverCrestMeters: 0.5,
+        },
+      },
+    };
+
+    const baseModerate = generateSimulationInitialPlan(moderateSnapshot, FIXED_TS);
+    const deltaLegModerate = baseModerate.initialPlanResult?.plan.legs.find((l) =>
+      l.routeSegmentIds.includes("seg-delta-market-arterial")
+    );
+    expect(deltaLegModerate).toBeDefined();
+    expect(deltaLegModerate?.vehicleId).toBe("veh-04");
+
+    // Under HIGH (45 cm threshold), seg-delta-market-arterial (35 cm) is still preserved for veh-04
+    const highSnapshot = {
+      ...baseModerate,
+      scenarioState: {
+        ...baseModerate.scenarioState,
+        weatherSeverity: {
+          ...baseModerate.scenarioState.weatherSeverity!,
+          floodSeverityLevel: "HIGH" as const,
+          riverCrestMeters: 0.9,
+        },
+      },
+    };
+    const replannedHigh = runStabilityAwareReplan(highSnapshot, {
+      verifiedAt: FIXED_TS,
+    });
+    expect(replannedHigh.currentPlanResult?.verification.accepted).toBe(true);
+    const deltaLegHigh = replannedHigh.currentPlanResult?.plan.legs.find((l) =>
+      l.routeSegmentIds.includes("seg-delta-market-arterial")
+    );
+    expect(deltaLegHigh?.vehicleId).toBe("veh-04");
+
+    // Escalate to SEVERE_CREST (35 cm threshold): veh-04 on 35 cm arterial MUST NOT be preserved
+    const severeSnapshot = {
+      ...replannedHigh,
+      scenarioState: {
+        ...replannedHigh.scenarioState,
+        weatherSeverity: {
+          ...replannedHigh.scenarioState.weatherSeverity!,
+          floodSeverityLevel: "SEVERE_CREST" as const,
+          riverCrestMeters: 1.4,
+        },
+      },
+    };
+    const replannedSevere = runStabilityAwareReplan(severeSnapshot, {
+      verifiedAt: FIXED_TS,
+    });
+    expect(replannedSevere.currentPlanResult?.verification.accepted).toBe(true);
+    const deltaLegSevere = replannedSevere.currentPlanResult?.plan.legs.find((l) =>
+      l.routeSegmentIds.includes("seg-delta-market-arterial")
+    );
+    if (deltaLegSevere) {
+      expect(deltaLegSevere.vehicleId).not.toBe("veh-04");
+    }
+  });
 });

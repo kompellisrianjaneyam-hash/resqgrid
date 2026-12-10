@@ -1,12 +1,21 @@
 import { NextResponse } from "next/server";
+import { readJsonBodyWithLimit } from "@/lib/api/bodyParser";
 import { RawIntakeSubmissionSchema } from "@/lib/intake";
 import { processEmergencyIntakeReport } from "@/lib/intake/geminiExtractor";
 
+const MAX_INTAKE_BODY_BYTES = 16 * 1024;
+
 export async function POST(request: Request) {
   try {
-    const body: unknown = await request.json();
-    const parsed = RawIntakeSubmissionSchema.safeParse(body);
+    const bodyResult = await readJsonBodyWithLimit(
+      request,
+      MAX_INTAKE_BODY_BYTES
+    );
+    if (!bodyResult.ok) {
+      return bodyResult.response;
+    }
 
+    const parsed = RawIntakeSubmissionSchema.safeParse(bodyResult.data);
     if (!parsed.success) {
       return NextResponse.json(
         {
@@ -19,7 +28,11 @@ export async function POST(request: Request) {
 
     const result = await processEmergencyIntakeReport(parsed.data.rawText);
     return NextResponse.json(result, { status: 200 });
-  } catch {
+  } catch (err) {
+    console.error(
+      "[api/intake] Processing failed:",
+      err instanceof Error ? err.message : "Unknown error"
+    );
     return NextResponse.json(
       { error: "Unable to process emergency intake request." },
       { status: 400 }

@@ -35,7 +35,11 @@ export async function POST(request: Request) {
 
     const res = await persistSimulationEvent(parsed.data, auth.coordinator);
     return NextResponse.json(res, { status: 200 });
-  } catch {
+  } catch (err) {
+    console.error(
+      "[api/simulation] Persistence failed:",
+      err instanceof Error ? err.message : "Unknown error"
+    );
     return NextResponse.json(
       { error: "Failed to persist simulation event." },
       { status: 500 }

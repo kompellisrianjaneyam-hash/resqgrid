@@ -259,20 +259,20 @@ export function TacticalMap({ isLoading = false, tall = false }: TacticalMapProp
           </defs>
 
           {/* Base Grid */}
-          <rect width="1000" height="940" fill="#050b16" />
-          <rect width="1000" height="940" fill="url(#tactical-grid)" />
+          <rect width="1000" height="940" fill="#050b16" aria-hidden="true" />
+          <rect width="1000" height="940" fill="url(#tactical-grid)" aria-hidden="true" />
 
           {/* Sector Grid Labels */}
-          <text x="24" y="34" fill="#475569" fontSize="16" fontFamily="monospace">
+          <text x="24" y="34" fill="#475569" fontSize="16" fontFamily="monospace" aria-hidden="true">
             SECTOR N1–N4 · RIVER BASIN FLOOD GRID (SIM)
           </text>
-          <text x="820" y="34" fill="#475569" fontSize="14" fontFamily="monospace">
+          <text x="820" y="34" fill="#475569" fontSize="14" fontFamily="monospace" aria-hidden="true">
             SCALE 1:25,000
           </text>
 
           {/* Flood Inundation Zone & River Channel */}
           {showFloodOverlay && (
-            <g>
+            <g aria-hidden="true">
               <path
                 d="M 40 530 C 160 440, 290 480, 405 390 C 515 305, 625 460, 740 520 C 855 580, 920 675, 980 735 L 980 860 C 845 835, 740 785, 620 715 C 500 645, 385 655, 270 605 C 165 560, 95 620, 40 600 Z"
                 fill="url(#flood-basin)"
@@ -324,7 +324,7 @@ export function TacticalMap({ isLoading = false, tall = false }: TacticalMapProp
               const dash =
                 route.status === "blocked_sim" ? "5 7" : "10 6";
               return (
-                <g key={route.id}>
+                <g key={route.id} aria-hidden="true">
                   <polyline
                     points={points}
                     fill="none"
@@ -372,7 +372,17 @@ export function TacticalMap({ isLoading = false, tall = false }: TacticalMapProp
                 key={loc.id}
                 transform={`translate(${loc.coordinates.x}, ${loc.coordinates.y})`}
                 onClick={() => setSelected({ kind: "location", id: loc.id })}
-                className="cursor-pointer"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setSelected({ kind: "location", id: loc.id });
+                  }
+                }}
+                role="button"
+                tabIndex={0}
+                aria-pressed={isSelected}
+                aria-label={`Affected location ${loc.code}: ${loc.name}, ${loc.urgency} urgency, ${loc.waterDepthCm} cm water depth`}
+                className="cursor-pointer focus:outline-none focus-visible:outline-2 focus-visible:outline-cyan-400"
               >
                 {loc.urgency === "critical" && (
                   <circle
@@ -431,7 +441,17 @@ export function TacticalMap({ isLoading = false, tall = false }: TacticalMapProp
                 key={wh.id}
                 transform={`translate(${wh.coordinates.x}, ${wh.coordinates.y})`}
                 onClick={() => setSelected({ kind: "warehouse", id: wh.id })}
-                className="cursor-pointer"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setSelected({ kind: "warehouse", id: wh.id });
+                  }
+                }}
+                role="button"
+                tabIndex={0}
+                aria-pressed={isSelected}
+                aria-label={`Warehouse ${wh.code}: ${wh.name}, ${wh.totalUnitsAvailable} units available`}
+                className="cursor-pointer focus:outline-none focus-visible:outline-2 focus-visible:outline-cyan-400"
               >
                 {isSelected && (
                   <rect
@@ -505,7 +525,17 @@ export function TacticalMap({ isLoading = false, tall = false }: TacticalMapProp
                   key={veh.id}
                   transform={`translate(${veh.coordinates.x}, ${veh.coordinates.y})`}
                   onClick={() => setSelected({ kind: "vehicle", id: veh.id })}
-                  className="cursor-pointer"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelected({ kind: "vehicle", id: veh.id });
+                    }
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={isSelected}
+                  aria-label={`Vehicle ${veh.callsign}: ${veh.type}, status ${veh.status.replace("_", " ")}`}
+                  className="cursor-pointer focus:outline-none focus-visible:outline-2 focus-visible:outline-cyan-400"
                 >
                   {isSelected && (
                     <circle

@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { readJsonBodyWithLimit } from "@/lib/api/bodyParser";
 import { SupplyCategorySchema } from "@/lib/intake";
 import { approveVerifiedPlan } from "@/lib/firebase/repository";
 import { authorizeCoordinatorRequest } from "@/lib/firebase/server";
+
+const MAX_APPROVE_BODY_BYTES = 64 * 1024;
 
 const ApprovePlanBodySchema = z.object({
   plan: z.object({
@@ -44,8 +47,15 @@ export async function POST(request: Request) {
   }
 
   try {
-    const body: unknown = await request.json();
-    const parsed = ApprovePlanBodySchema.safeParse(body);
+    const bodyResult = await readJsonBodyWithLimit(
+      request,
+      MAX_APPROVE_BODY_BYTES
+    );
+    if (!bodyResult.ok) {
+      return bodyResult.response;
+    }
+
+    const parsed = ApprovePlanBodySchema.safeParse(bodyResult.data);
     if (!parsed.success) {
       return NextResponse.json(
         {
@@ -65,7 +75,11 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json(result, { status: 200 });
-  } catch {
+  } catch (err) {
+    console.error(
+      "[api/plans/approve] Approval failed:",
+      err instanceof Error ? err.message : "Unknown error"
+    );
     return NextResponse.json(
       { error: "Failed to approve plan on server." },
       { status: 500 }

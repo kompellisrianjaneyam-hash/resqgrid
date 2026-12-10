@@ -203,4 +203,37 @@ describe("Emergency Intake Pipeline (Gemini + Zod + Deterministic Fallback)", ()
     expect(result.validationStatus).toBe("validated");
     expect(result.validatedRequest?.locationId).toBe("loc-02");
   });
+
+  it("activates deterministic fallback when Gemini extraction times out", async () => {
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+    const slowGemini: GeminiClientLike = {
+      extractJson() {
+        return new Promise((resolve) => {
+          timerId = setTimeout(() => resolve("{}"), 500);
+        });
+      },
+    };
+
+    try {
+      const result = await processEmergencyIntakeReport(
+        "St. Jude Basin Clinic: 120 patients need 25 medical kits immediately.",
+        {
+          intakeId: "INT-9007",
+          receivedAt: FIXED_TS,
+          geminiClient: slowGemini,
+          timeoutMs: 15,
+        }
+      );
+
+      expect(result.sourceEngine).toBe("deterministic_fallback");
+      expect(result.fallbackUsed).toBe(true);
+      expect(result.fallbackReason).toContain("timed out");
+      expect(result.validationStatus).toBe("validated");
+      expect(result.validatedRequest?.locationId).toBe("loc-02");
+    } finally {
+      if (timerId !== undefined) {
+        clearTimeout(timerId);
+      }
+    }
+  });
 });

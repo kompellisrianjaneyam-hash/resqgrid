@@ -18,6 +18,7 @@ import {
   MIN_DISPATCH_FUEL_PCT,
   TURNAROUND_BUFFER_MINUTES,
   buildAuthoritativeScenarioState,
+  getFloodDepthThresholdCm,
   verifyCandidatePlan,
 } from "@/lib/verifier";
 import type {
@@ -279,6 +280,7 @@ function checkLegPreservable(
     };
   }
 
+  const weatherThresholdCm = getFloodDepthThresholdCm(state.weatherSeverity);
   const segments: RouteSegmentRef[] = [];
   for (const segId of leg.routeSegmentIds) {
     const seg = state.routeSegments.find((s) => s.id === segId);
@@ -291,10 +293,13 @@ function checkLegPreservable(
         reason: seg.closureReason ?? `Corridor ${seg.name} is closed.`,
       };
     }
-    if (seg.requiresFloodCapable && !vehicle.floodFordingCapable) {
+    if (
+      (seg.requiresFloodCapable || seg.maxWaterDepthCm >= weatherThresholdCm) &&
+      !vehicle.floodFordingCapable
+    ) {
       return {
         ok: false,
-        reason: `${vehicle.callsign} cannot traverse flood corridor ${seg.name}.`,
+        reason: `${vehicle.callsign} cannot traverse flood-restricted corridor ${seg.name} (${seg.maxWaterDepthCm} cm >= ${weatherThresholdCm} cm threshold).`,
       };
     }
     segments.push(seg);
@@ -596,14 +601,24 @@ export function runStabilityAwareReplan(
   const planningWarnings: string[] = [];
   let legCounter = preservedLegs.length + 1;
 
+  const weatherThresholdCm = getFloodDepthThresholdCm(state.weatherSeverity);
+  const effectiveState: AuthoritativeScenarioState = {
+    ...state,
+    routeSegments: state.routeSegments.map((seg) => ({
+      ...seg,
+      requiresFloodCapable:
+        seg.requiresFloodCapable || seg.maxWaterDepthCm >= weatherThresholdCm,
+    })),
+  };
+
   for (const req of remainingRequests) {
-    const dest = state.locations.find((l) => l.id === req.locationId);
+    const dest = effectiveState.locations.find((l) => l.id === req.locationId);
     if (!dest) continue;
 
     const best = selectBestFeasibleCandidate(
       req,
       dest,
-      state,
+      effectiveState,
       inventoryLedger,
       eligibleVehicles,
       (vehicleId) => {

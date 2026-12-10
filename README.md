@@ -1,36 +1,59 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# RESQGRID
 
-## Getting Started
+**Disaster Logistics You Can Verify.**
+**Core Technology:** PlanGuard — Verifier-Enforced Dispatch.
+**Philosophy:** CalmOps.
 
-First, run the development server:
+RESQGRID is a Next.js 16 (App Router, TypeScript, Tailwind CSS) emergency logistics command centre built for **PromptWars Challenge 2: Autonomous Emergency Response & Supply Chain Logistics Swarm**.
+
+---
+
+## Architecture Overview
+
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full technical breakdown:
+- **Specialist Coordination (`src/lib/swarm/`)**: Hazard, Supply, Fleet, and Routing specialists coordinated by the Relief Coordination Orchestrator.
+- **Deterministic Planner & Dijkstra Router (`src/lib/planner/`)**: Priority-aware allocation, non-negative warehouse stock conservation, and shortest open-route calculation.
+- **Independent PlanGuard Verifier (`src/lib/verifier/`)**: Enforces 9 hard constraints (including weather-based flood thresholds, capacity, availability, double-booking, connectivity, and closures) independently of planner or specialist claims.
+- **Disruption Simulation (`src/lib/simulation/`)**: Minimal-disruption repair and stability metrics for bridge closures, vehicle breakdowns, and critical medical surges.
+- **Gemini Emergency Intake (`src/lib/intake/`)**: Server-side `@google/genai` extraction with strict Zod validation, prompt-injection detection, and deterministic fallback.
+- **Firebase Auth & Persistence (`src/lib/firebase/`, `firestore.rules`)**: Coordinator sign-in, server-enforced plan approval (`POST /api/plans/approve`), and Decision Receipts.
+
+---
+
+## Simulated vs. Live Integrations
+
+- **Simulated**: River Basin Flood map coordinates, `SIMULATED_WEATHER_SEVERITY`, vehicle positions, and baseline warehouse/request fixtures are deterministic local simulations (no live GPS or live weather feeds).
+- **Live (when configured)**: Gemini emergency intake (`/api/intake`) and Firebase Auth / Firestore persistence (`/api/plans/approve`, `/api/receipts`, `/api/requests`, `/api/simulation`) activate when environment variables are supplied; otherwise they degrade cleanly to deterministic fallback and Local-Only session mode.
+
+---
+
+## Local Setup
 
 ```bash
+npm install
+cp .env.example .env.local
+# Fill in GEMINI_API_KEY and Firebase variables in .env.local (optional for local-only mode)
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+---
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Testing & Verification
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm test            # Run Vitest unit & API integration suite (54 tests)
+npx tsc --noEmit    # TypeScript strict check
+npm run lint        # ESLint
+npm run build       # Production Next.js standalone build
+```
 
-## Learn More
+---
 
-To learn more about Next.js, take a look at the following resources:
+## Docker & Google Cloud Run Deployment
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+docker build -t resqgrid .
+docker run -p 8080:8080 --env-file .env.local resqgrid
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Health check endpoint: `GET /api/health` (returns `{ "status": "ok", "service": "resqgrid" }`).
