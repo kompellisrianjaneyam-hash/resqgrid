@@ -34,6 +34,15 @@ export function runRoutingSpecialist(
   );
   const hasAnyStandard = fleet.eligibleVehicles.length > 0;
 
+  const closedSet = new Set(hazard.closedSegmentIds);
+  const floodRestrictedSegSet = new Set(hazard.floodRestrictedSegmentIds);
+  const effectiveSegments = state.routeSegments.map((seg) => ({
+    ...seg,
+    isClosed: seg.isClosed || closedSet.has(seg.id),
+    requiresFloodCapable:
+      seg.requiresFloodCapable || floodRestrictedSegSet.has(seg.id),
+  }));
+
   const requestedLocationIds = new Set(state.requests.map((r) => r.locationId));
 
   for (const loc of state.locations) {
@@ -62,7 +71,7 @@ export function runRoutingSpecialist(
       const route = findShortestOpenRoute(
         wh.id,
         loc.id,
-        state.routeSegments,
+        effectiveSegments,
         floodRequired ? true : hasAnyFloodCapable
       );
       if (!route) continue;

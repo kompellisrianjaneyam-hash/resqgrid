@@ -34,11 +34,14 @@ export function runReliefCoordinationSwarm(
     fleetAssessment
   );
 
-  // Invoke existing deterministic dispatch planner (which enforces PlanGuard verification)
+  // Invoke existing deterministic dispatch planner with specialist-derived constraints
   const plannerResult = generateDeterministicDispatchPlan({
     scenarioState: state,
     verifiedAt,
     planId: options.planId ?? "PLN-SWARM-RBF-01",
+    preFilteredVehicles: fleetAssessment.eligibleVehicles,
+    closedSegmentIds: hazardAssessment.closedSegmentIds,
+    floodRestrictedSegmentIds: hazardAssessment.floodRestrictedSegmentIds,
   });
 
   const orchestratorRejections: SpecialistRejectionReason[] = [

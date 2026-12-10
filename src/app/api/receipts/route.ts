@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { VerifierErrorCodeSchema } from "@/lib/verifier";
 import {
   SCENARIO_VERSION,
   listPersistedDecisionReceipts,
@@ -27,7 +28,7 @@ const PersistReceiptSchema = z.object({
   totalChecksCount: z.number().int().positive().max(50),
   violations: z.array(
     z.object({
-      code: z.string(),
+      code: VerifierErrorCodeSchema,
       severity: z.enum(["critical", "error"]),
       affectedEntity: z.string(),
       message: z.string(),
@@ -82,12 +83,7 @@ export async function POST(request: Request) {
       outcome: parsed.data.outcome,
       passedChecks: parsed.data.passedChecks,
       totalChecksCount: parsed.data.totalChecksCount,
-      violations: parsed.data.violations.map((v) => ({
-        code: v.code as PersistedDecisionReceipt["violations"][number]["code"],
-        severity: v.severity,
-        affectedEntity: v.affectedEntity,
-        message: v.message,
-      })),
+      violations: parsed.data.violations,
       summary: parsed.data.summary,
       scenarioVersion: SCENARIO_VERSION,
       coordinatorApproval: null,

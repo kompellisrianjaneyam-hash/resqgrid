@@ -32,8 +32,10 @@ export interface SpecialistExecutionTrace {
 
 export interface HazardAssessment {
   weatherSeverity: SimulatedWeatherSeverity;
+  floodDepthThresholdCm: number;
   closedSegmentIds: string[];
   closedSegmentNames: string[];
+  floodRestrictedSegmentIds: string[];
   floodRestrictedLocationIds: string[];
   passableLocationIds: string[];
   trace: SpecialistExecutionTrace;

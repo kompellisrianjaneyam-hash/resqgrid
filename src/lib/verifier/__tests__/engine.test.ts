@@ -247,4 +247,62 @@ describe("PlanGuard Deterministic Verifier", () => {
     expect(codes.has("DELIVERY_UNFEASIBLE")).toBe(true);
     expect(result.violations.length).toBeGreaterThanOrEqual(3);
   });
+
+  it("independently rejects non-flood-capable vehicles on 35 cm segments under SEVERE_CREST even when planner claims valid", () => {
+    const baseState = buildAuthoritativeScenarioState();
+    const candidatePlan: CandidateDeliveryPlan = {
+      planId: "PLN-WEATHER-TEST",
+      scenarioId: "scn-river-basin-flood-2026",
+      label: "Non-flood-capable vehicle on 35 cm arterial",
+      plannerClaimedValid: true,
+      legs: [
+        {
+          legId: "LEG-W1",
+          requestId: "REQ-2046",
+          warehouseId: "wh-02",
+          destinationId: "loc-06",
+          vehicleId: "veh-04", // floodFordingCapable: false
+          routeSegmentIds: ["seg-delta-market-arterial"], // 35 cm
+          departureOffsetMinutes: 0,
+          cargo: [
+            {
+              category: "potable_water",
+              label: "Potable Water Cases",
+              quantity: 100,
+              unit: "cases",
+            },
+          ],
+        },
+      ],
+    };
+
+    // Under SEVERE_CREST (35 cm threshold), PlanGuard must reject veh-04
+    const severeResult = verifyCandidatePlan(candidatePlan, {
+      verifiedAt: FIXED_TIMESTAMP,
+      scenarioState: {
+        ...baseState,
+        weatherSeverity: {
+          ...baseState.weatherSeverity!,
+          floodSeverityLevel: "SEVERE_CREST",
+        },
+      },
+    });
+    expect(severeResult.accepted).toBe(false);
+    expect(
+      severeResult.violations.some((v) => v.code === "DELIVERY_UNFEASIBLE")
+    ).toBe(true);
+
+    // Under MODERATE (80 cm threshold), the same plan is accepted
+    const moderateResult = verifyCandidatePlan(candidatePlan, {
+      verifiedAt: FIXED_TIMESTAMP,
+      scenarioState: {
+        ...baseState,
+        weatherSeverity: {
+          ...baseState.weatherSeverity!,
+          floodSeverityLevel: "MODERATE",
+        },
+      },
+    });
+    expect(moderateResult.accepted).toBe(true);
+  });
 });

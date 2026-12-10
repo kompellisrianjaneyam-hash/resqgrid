@@ -1,10 +1,26 @@
 "use client";
 
 import { useState } from "react";
+import { z } from "zod";
 import type { EmergencyRequest } from "@/lib/types";
+import { ExtractedEmergencyReportSchema } from "@/lib/intake";
 import type { IntakeProcessingResult } from "@/lib/intake";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { SimulatedNoticeBanner } from "@/components/ui/PanelState";
+
+const IntakeResponseSchema = z.object({
+  intakeId: z.string().min(1),
+  receivedAt: z.string().min(1),
+  sourceEngine: z.enum(["gemini", "deterministic_fallback"]),
+  fallbackUsed: z.boolean(),
+  fallbackReason: z.string().optional(),
+  validationStatus: z.enum(["validated", "needs_human_review", "rejected_invalid"]),
+  requiresHumanReview: z.boolean(),
+  humanReviewReasons: z.array(z.string()),
+  securityFlags: z.array(z.string()),
+  validationErrors: z.array(z.string()),
+  extracted: ExtractedEmergencyReportSchema,
+});
 
 interface IntakePanelProps {
   onValidatedRequest?: (request: EmergencyRequest) => void;
@@ -50,7 +66,18 @@ export function IntakePanel({ onValidatedRequest }: IntakePanelProps) {
         return;
       }
 
-      const intakeResult = data as IntakeProcessingResult;
+      const parsedResponse = IntakeResponseSchema.safeParse(data);
+      if (!parsedResponse.success) {
+        setErrorMsg("Received an invalid intake response shape from /api/intake.");
+        return;
+      }
+
+      const intakeResult: IntakeProcessingResult = {
+        ...parsedResponse.data,
+        validatedRequest:
+          (data as { validatedRequest?: EmergencyRequest | null }).validatedRequest ??
+          null,
+      };
       setResult(intakeResult);
 
       if (

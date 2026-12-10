@@ -1,4 +1,4 @@
-import type { SupplyCategory, UrgencyLevel } from "@/lib/types";
+import type { FleetVehicle, SupplyCategory, UrgencyLevel } from "@/lib/types";
 import type {
   AuthoritativeScenarioState,
   CandidateDeliveryPlan,
@@ -79,4 +79,10 @@ export interface PlannerRunOptions {
   verifiedAt?: string;
   /** Optional deterministic plan ID override */
   planId?: string;
+  /** Optional pre-filtered eligible vehicles from Fleet Specialist */
+  preFilteredVehicles?: FleetVehicle[];
+  /** Optional closed segment IDs from Hazard Specialist */
+  closedSegmentIds?: string[];
+  /** Optional weather-restricted segment IDs requiring flood-capable vehicles */
+  floodRestrictedSegmentIds?: string[];
 }

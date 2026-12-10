@@ -15,6 +15,8 @@ import type {
   WarehouseAllocationSummary,
 } from "@/lib/planner";
 import {
+  MIN_DISPATCH_FUEL_PCT,
+  TURNAROUND_BUFFER_MINUTES,
   buildAuthoritativeScenarioState,
   verifyCandidatePlan,
 } from "@/lib/verifier";
@@ -270,8 +272,11 @@ function checkLegPreservable(
     };
   }
 
-  if (vehicle.fuelOrChargePct < 20) {
-    return { ok: false, reason: `${vehicle.callsign} fuel below 20%.` };
+  if (vehicle.fuelOrChargePct < MIN_DISPATCH_FUEL_PCT) {
+    return {
+      ok: false,
+      reason: `${vehicle.callsign} fuel below ${MIN_DISPATCH_FUEL_PCT}%.`,
+    };
   }
 
   const segments: RouteSegmentRef[] = [];
@@ -342,7 +347,8 @@ function checkLegPreservable(
   }
 
   const start = leg.departureOffsetMinutes;
-  const end = start + Math.max(10, durationMinutes) + 15;
+  const end =
+    start + Math.max(10, durationMinutes) + TURNAROUND_BUFFER_MINUTES;
   const existingSlots = vehicleSchedule.get(vehicle.id) ?? [];
   for (const slot of existingSlots) {
     if (start < slot.end && slot.start < end) {
@@ -530,7 +536,10 @@ export function runStabilityAwareReplan(
       const slots = vehicleSchedule.get(veh.id) ?? [];
       slots.push({
         start: leg.departureOffsetMinutes,
-        end: leg.departureOffsetMinutes + Math.max(10, check.durationMinutes) + 15,
+        end:
+          leg.departureOffsetMinutes +
+          Math.max(10, check.durationMinutes) +
+          TURNAROUND_BUFFER_MINUTES,
       });
       vehicleSchedule.set(veh.id, slots);
 
@@ -578,7 +587,7 @@ export function runStabilityAwareReplan(
     .filter(
       (v) =>
         (v.status === "available" || v.status === "staging") &&
-        v.fuelOrChargePct >= 20
+        v.fuelOrChargePct >= MIN_DISPATCH_FUEL_PCT
     )
     .sort((a, b) => a.id.localeCompare(b.id));
 
@@ -650,7 +659,10 @@ export function runStabilityAwareReplan(
     const slots = vehicleSchedule.get(veh.id) ?? [];
     slots.push({
       start: best.departureOffsetMinutes,
-      end: best.departureOffsetMinutes + best.route.totalDurationMinutes + 15,
+      end:
+        best.departureOffsetMinutes +
+        best.route.totalDurationMinutes +
+        TURNAROUND_BUFFER_MINUTES,
     });
     vehicleSchedule.set(veh.id, slots);
 

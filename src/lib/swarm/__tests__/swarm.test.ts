@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { SIMULATED_WEATHER_SEVERITY } from "@/lib/data";
+import { generateDeterministicDispatchPlan } from "@/lib/planner";
 import {
   runFleetSpecialist,
   runHazardSpecialist,
@@ -105,5 +107,69 @@ describe("Logistics Swarm Specialists & Relief Coordination Orchestrator", () =>
     expect(
       invalidCheck.violations.some((v) => v.code === "ROAD_OR_BRIDGE_CLOSED")
     ).toBe(true);
+  });
+
+  it("never assigns vehicles rejected by Fleet Specialist or segments closed by Hazard Specialist", () => {
+    const swarm = runReliefCoordinationSwarm({ verifiedAt: FIXED_TS });
+    const rejectedVehicleIds = new Set(
+      swarm.fleetAssessment.rejectedVehicles.map((r) => r.vehicle.id)
+    );
+    const closedSegmentIds = new Set(swarm.hazardAssessment.closedSegmentIds);
+
+    for (const leg of swarm.plannerResult.plan.legs) {
+      expect(rejectedVehicleIds.has(leg.vehicleId)).toBe(false);
+      for (const segId of leg.routeSegmentIds) {
+        expect(closedSegmentIds.has(segId)).toBe(false);
+      }
+    }
+  });
+
+  it("preserves standalone deterministic planner behavior when specialist inputs are omitted", () => {
+    const standalone = generateDeterministicDispatchPlan({
+      verifiedAt: FIXED_TS,
+    });
+    expect(standalone.verification.accepted).toBe(true);
+    expect(standalone.totalPlannedDeliveries).toBeGreaterThan(0);
+  });
+
+  it("produces different hazard assessments for MODERATE vs SEVERE_CREST and blocks non-flood-capable vehicles on restricted routes", () => {
+    const state = buildAuthoritativeScenarioState();
+    const moderateHazard = runHazardSpecialist(state, {
+      ...SIMULATED_WEATHER_SEVERITY,
+      floodSeverityLevel: "MODERATE",
+      riverCrestMeters: 0.5,
+    });
+    const severeHazard = runHazardSpecialist(state, {
+      ...SIMULATED_WEATHER_SEVERITY,
+      floodSeverityLevel: "SEVERE_CREST",
+      riverCrestMeters: 1.4,
+    });
+
+    expect(moderateHazard.floodDepthThresholdCm).toBe(80);
+    expect(severeHazard.floodDepthThresholdCm).toBe(35);
+    expect(moderateHazard.floodRestrictedSegmentIds).not.toContain(
+      "seg-delta-market-arterial"
+    );
+    expect(severeHazard.floodRestrictedSegmentIds).toContain(
+      "seg-delta-market-arterial"
+    );
+
+    // Under SEVERE_CREST, non-flood-capable veh-04 cannot be assigned to seg-delta-market-arterial
+    const severeSwarm = runReliefCoordinationSwarm({
+      scenarioState: state,
+      weatherSeverity: {
+        ...SIMULATED_WEATHER_SEVERITY,
+        floodSeverityLevel: "SEVERE_CREST",
+      },
+      verifiedAt: FIXED_TS,
+    });
+
+    const deltaLeg = severeSwarm.plannerResult.plan.legs.find((l) =>
+      l.routeSegmentIds.includes("seg-delta-market-arterial")
+    );
+    if (deltaLeg) {
+      expect(deltaLeg.vehicleId).not.toBe("veh-04");
+    }
+    expect(severeSwarm.plannerResult.verification.accepted).toBe(true);
   });
 });

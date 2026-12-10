@@ -1,6 +1,7 @@
 import type { EmergencyRequest, UrgencyLevel } from "@/lib/types";
 import {
   buildAuthoritativeScenarioState,
+  getFloodDepthThresholdCm,
   verifyCandidatePlan,
 } from "@/lib/verifier";
 import type {
@@ -69,12 +70,30 @@ export function generateDeterministicDispatchPlan(
   const planId = options.planId ?? "PLN-AUTO-RBF-01";
   const verifiedAt = options.verifiedAt ?? new Date().toISOString();
 
-  const warehouseMap = new Map(state.warehouses.map((w) => [w.id, w]));
-  const locationMap = new Map(state.locations.map((l) => [l.id, l]));
-  const inventoryLedger = cloneInventoryLedger(state.warehouses);
+  const closedSet = new Set(options.closedSegmentIds ?? []);
+  const floodRestrictedSet = new Set(options.floodRestrictedSegmentIds ?? []);
+  const weatherThresholdCm = getFloodDepthThresholdCm(state.weatherSeverity);
 
-  // Track next free dispatch minute per eligible vehicle
-  const eligibleVehicles = state.vehicles
+  // Apply specialist-derived route closures/restrictions and authoritative weather threshold
+  const effectiveState = {
+    ...state,
+    routeSegments: state.routeSegments.map((seg) => ({
+      ...seg,
+      isClosed: seg.isClosed || closedSet.has(seg.id),
+      requiresFloodCapable:
+        seg.requiresFloodCapable ||
+        floodRestrictedSet.has(seg.id) ||
+        seg.maxWaterDepthCm >= weatherThresholdCm,
+    })),
+  };
+
+  const warehouseMap = new Map(effectiveState.warehouses.map((w) => [w.id, w]));
+  const locationMap = new Map(effectiveState.locations.map((l) => [l.id, l]));
+  const inventoryLedger = cloneInventoryLedger(effectiveState.warehouses);
+
+  // Use Fleet Specialist preFilteredVehicles when provided; otherwise derive from state
+  const sourceVehicles = options.preFilteredVehicles ?? effectiveState.vehicles;
+  const eligibleVehicles = sourceVehicles
     .filter(
       (v) =>
         (v.status === "available" || v.status === "staging") &&
@@ -122,7 +141,7 @@ export function generateDeterministicDispatchPlan(
     const bestCandidate = selectBestFeasibleCandidate(
       req,
       destination,
-      state,
+      effectiveState,
       inventoryLedger,
       eligibleVehicles,
       (vehicleId) => vehicleNextFreeMin.get(vehicleId) ?? 0
@@ -241,7 +260,7 @@ export function generateDeterministicDispatchPlan(
     legs,
   };
 
-  // Mandatory PlanGuard verification — never bypass the verifier
+  // Mandatory PlanGuard verification — always verifies against authoritative state
   const verification = verifyCandidatePlan(plan, {
     scenarioState: state,
     verifiedAt,

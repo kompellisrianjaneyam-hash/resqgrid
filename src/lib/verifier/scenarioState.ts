@@ -3,6 +3,7 @@ import {
   EMERGENCY_REQUESTS,
   FLEET_VEHICLES,
   SCENARIO_META,
+  SIMULATED_WEATHER_SEVERITY,
   WAREHOUSES,
 } from "@/lib/data";
 import type {
@@ -112,5 +113,6 @@ export function buildAuthoritativeScenarioState(): AuthoritativeScenarioState {
       shelter_blankets: 6,
     },
     maxDeliveryWindowMinutes: 120,
+    weatherSeverity: SIMULATED_WEATHER_SEVERITY,
   };
 }

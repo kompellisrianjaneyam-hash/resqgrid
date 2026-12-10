@@ -1,24 +1,52 @@
+import { z } from "zod";
 import type {
   AffectedLocation,
   EmergencyRequest,
   FleetVehicle,
+  SimulatedWeatherSeverity,
   SupplyCategory,
   Warehouse,
 } from "@/lib/types";
 
-export type VerifierErrorCode =
-  | "INVALID_WAREHOUSE_REF"
-  | "INVALID_VEHICLE_REF"
-  | "INVALID_DESTINATION_REF"
-  | "INVALID_REQUEST_REF"
-  | "VEHICLE_UNAVAILABLE"
-  | "VEHICLE_DOUBLE_BOOKED"
-  | "VEHICLE_CAPACITY_EXCEEDED"
-  | "INSUFFICIENT_WAREHOUSE_INVENTORY"
-  | "ROUTE_DISCONNECTED"
-  | "ROAD_OR_BRIDGE_CLOSED"
-  | "SUPPLY_INCOMPATIBLE_WITH_DESTINATION"
-  | "DELIVERY_UNFEASIBLE";
+export const MIN_DISPATCH_FUEL_PCT = 20 as const;
+export const TURNAROUND_BUFFER_MINUTES = 15 as const;
+
+/**
+ * Water-depth thresholds (cm) above which a road segment requires a
+ * flood-capable vehicle, grounded in River Basin Flood segment depths.
+ */
+export const FLOOD_DEPTH_THRESHOLD_BY_SEVERITY: Record<
+  SimulatedWeatherSeverity["floodSeverityLevel"],
+  number
+> = {
+  MODERATE: 80,
+  HIGH: 45,
+  SEVERE_CREST: 35,
+};
+
+export function getFloodDepthThresholdCm(
+  weatherSeverity?: SimulatedWeatherSeverity
+): number {
+  const level = weatherSeverity?.floodSeverityLevel ?? "SEVERE_CREST";
+  return FLOOD_DEPTH_THRESHOLD_BY_SEVERITY[level];
+}
+
+export const VerifierErrorCodeSchema = z.enum([
+  "INVALID_WAREHOUSE_REF",
+  "INVALID_VEHICLE_REF",
+  "INVALID_DESTINATION_REF",
+  "INVALID_REQUEST_REF",
+  "VEHICLE_UNAVAILABLE",
+  "VEHICLE_DOUBLE_BOOKED",
+  "VEHICLE_CAPACITY_EXCEEDED",
+  "INSUFFICIENT_WAREHOUSE_INVENTORY",
+  "ROUTE_DISCONNECTED",
+  "ROAD_OR_BRIDGE_CLOSED",
+  "SUPPLY_INCOMPATIBLE_WITH_DESTINATION",
+  "DELIVERY_UNFEASIBLE",
+]);
+
+export type VerifierErrorCode = z.infer<typeof VerifierErrorCodeSchema>;
 
 export interface CargoLineItem {
   category: SupplyCategory;
@@ -109,4 +137,6 @@ export interface AuthoritativeScenarioState {
   unitWeightKgByCategory: Record<SupplyCategory, number>;
   /** Max allowable delivery window in minutes for critical/high/moderate */
   maxDeliveryWindowMinutes: number;
+  /** Authoritative simulated weather & flood severity */
+  weatherSeverity?: SimulatedWeatherSeverity;
 }

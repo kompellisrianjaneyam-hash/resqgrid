@@ -1,4 +1,9 @@
 import type { SupplyCategory } from "@/lib/types";
+import {
+  MIN_DISPATCH_FUEL_PCT,
+  TURNAROUND_BUFFER_MINUTES,
+  getFloodDepthThresholdCm,
+} from "./types";
 import type {
   AuthoritativeScenarioState,
   CandidateDeliveryPlan,
@@ -289,7 +294,7 @@ export function verifyCandidatePlan(
       (sum, seg) => sum + seg.estimatedMinutes,
       0
     );
-    const turnaroundBufferMin = 15;
+    const turnaroundBufferMin = TURNAROUND_BUFFER_MINUTES;
     const legStart = leg.departureOffsetMinutes;
     const legEnd = legStart + Math.max(10, recalculatedMinutes) + turnaroundBufferMin;
 
@@ -328,14 +333,18 @@ export function verifyCandidatePlan(
       }
     }
 
-    // 9. Delivery feasibility (flood capability, delivery window, fuel/charge)
+    // 9. Delivery feasibility (flood capability, weather-severity depth, delivery window, fuel/charge)
     if (vehicle && destination) {
+      const weatherThresholdCm = getFloodDepthThresholdCm(state.weatherSeverity);
+      const weatherRestrictedSegment = resolvedSegments.find(
+        (s) => s.requiresFloodCapable || s.maxWaterDepthCm >= weatherThresholdCm
+      );
       const needsFloodCapable =
         destination.accessCondition === "boat_or_amphibious" ||
         destination.accessCondition === "high_clearance_only" ||
         destination.accessCondition === "corridor_flooded" ||
         destination.waterDepthCm > 55 ||
-        resolvedSegments.some((s) => s.requiresFloodCapable);
+        Boolean(weatherRestrictedSegment);
 
       if (needsFloodCapable && !vehicle.floodFordingCapable) {
         feasibilityFailed = true;
@@ -343,7 +352,9 @@ export function verifyCandidatePlan(
           code: "DELIVERY_UNFEASIBLE",
           severity: "critical",
           affectedEntity: `${vehicle.callsign}->${destination.code}`,
-          message: `${vehicle.callsign} (${vehicle.type}) lacks flood-fording capability required for ${destination.name} (${destination.waterDepthCm} cm water depth, ${destination.accessCondition.replaceAll("_", " ")}).`,
+          message: weatherRestrictedSegment
+            ? `${vehicle.callsign} (${vehicle.type}) lacks flood-fording capability required for ${weatherRestrictedSegment.name} (${weatherRestrictedSegment.maxWaterDepthCm} cm >= ${weatherThresholdCm} cm ${state.weatherSeverity?.floodSeverityLevel ?? "SEVERE_CREST"} threshold).`
+            : `${vehicle.callsign} (${vehicle.type}) lacks flood-fording capability required for ${destination.name} (${destination.waterDepthCm} cm water depth, ${destination.accessCondition.replaceAll("_", " ")}).`,
         });
       }
 
@@ -357,13 +368,13 @@ export function verifyCandidatePlan(
         });
       }
 
-      if (vehicle.fuelOrChargePct < 20) {
+      if (vehicle.fuelOrChargePct < MIN_DISPATCH_FUEL_PCT) {
         feasibilityFailed = true;
         violations.push({
           code: "DELIVERY_UNFEASIBLE",
           severity: "error",
           affectedEntity: vehicle.callsign,
-          message: `${vehicle.callsign} fuel/charge (${vehicle.fuelOrChargePct}%) is below 20% minimum dispatch reserve.`,
+          message: `${vehicle.callsign} fuel/charge (${vehicle.fuelOrChargePct}%) is below ${MIN_DISPATCH_FUEL_PCT}% minimum dispatch reserve.`,
         });
       }
     }

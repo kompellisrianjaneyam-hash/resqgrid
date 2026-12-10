@@ -1,7 +1,9 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { z } from "zod";
 import type { EmergencyRequest } from "@/lib/types";
 import type { DisruptionEventRecord } from "@/lib/simulation";
 import {
+  VerifierErrorCodeSchema,
   buildAuthoritativeScenarioState,
   verifyCandidatePlan,
 } from "@/lib/verifier";
@@ -49,6 +51,43 @@ export async function persistDecisionReceiptToFirestore(
   };
 }
 
+const PersistedDecisionReceiptSchema = z.object({
+  receiptId: z.string().min(1),
+  planId: z.string().min(1),
+  verificationId: z.string().min(1),
+  timestamp: z.string().min(1),
+  candidatePlanRef: z.string().min(1),
+  outcome: z.enum(["PASS", "REJECTED"]),
+  passedChecks: z.array(
+    z.object({
+      id: z.string(),
+      ruleCode: z.string(),
+      ruleName: z.string(),
+      status: z.enum(["passed", "failed", "warning"]),
+      detail: z.string(),
+    })
+  ),
+  totalChecksCount: z.number().int().positive(),
+  violations: z.array(
+    z.object({
+      code: VerifierErrorCodeSchema,
+      severity: z.enum(["critical", "error"]),
+      affectedEntity: z.string(),
+      message: z.string(),
+    })
+  ),
+  summary: z.string().min(1),
+  scenarioVersion: z.string().min(1),
+  coordinatorApproval: z
+    .object({
+      approved: z.boolean(),
+      approvedByUid: z.string().min(1),
+      approvedByEmail: z.string().min(1),
+      approvedAt: z.string().min(1),
+    })
+    .nullable(),
+});
+
 export async function listPersistedDecisionReceipts(
   limitCount = 50,
   db: Firestore | null = getAdminFirestore()
@@ -63,10 +102,16 @@ export async function listPersistedDecisionReceipts(
     .limit(limitCount)
     .get();
 
-  const receipts = snap.docs.map((doc) => ({
-    ...(doc.data() as PersistedDecisionReceipt),
-    storageSource: "firestore" as const,
-  }));
+  const receipts: PersistedDecisionReceipt[] = [];
+  for (const doc of snap.docs) {
+    const parsed = PersistedDecisionReceiptSchema.safeParse(doc.data());
+    if (parsed.success) {
+      receipts.push({
+        ...parsed.data,
+        storageSource: "firestore",
+      });
+    }
+  }
 
   return { available: true, receipts };
 }
