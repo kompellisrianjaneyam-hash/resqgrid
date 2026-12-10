@@ -1,18 +1,17 @@
-import type {
-  EmergencyRequest,
-  SupplyCategory,
-  UrgencyLevel,
-} from "@/lib/types";
+import type { EmergencyRequest, UrgencyLevel } from "@/lib/types";
 import {
   buildAuthoritativeScenarioState,
   verifyCandidatePlan,
 } from "@/lib/verifier";
 import type {
   CandidateDeliveryPlan,
-  CargoLineItem,
   PlannedDispatchLeg,
 } from "@/lib/verifier";
-import { findShortestOpenRoute } from "./router";
+import {
+  cloneInventoryLedger,
+  packCargoForLeg,
+  selectBestFeasibleCandidate,
+} from "./allocation";
 import type {
   CriticalDemandCoverage,
   DispatchPlannerResult,
@@ -27,14 +26,6 @@ const URGENCY_RANK: Record<UrgencyLevel, number> = {
   critical: 0,
   high: 1,
   moderate: 2,
-};
-
-const SUPPLY_PRIORITY_RANK: Record<SupplyCategory, number> = {
-  medical_kits: 0,
-  potable_water: 1,
-  emergency_rations: 2,
-  power_comms: 3,
-  shelter_blankets: 4,
 };
 
 function requestPriorityScore(req: EmergencyRequest): number {
@@ -80,16 +71,7 @@ export function generateDeterministicDispatchPlan(
 
   const warehouseMap = new Map(state.warehouses.map((w) => [w.id, w]));
   const locationMap = new Map(state.locations.map((l) => [l.id, l]));
-
-  // Clone warehouse stock ledger to guarantee conservation
-  const inventoryLedger = new Map<string, Map<SupplyCategory, number>>();
-  for (const wh of state.warehouses) {
-    const stock = new Map<SupplyCategory, number>();
-    for (const item of wh.inventory) {
-      stock.set(item.category, (stock.get(item.category) ?? 0) + item.quantity);
-    }
-    inventoryLedger.set(wh.id, stock);
-  }
+  const inventoryLedger = cloneInventoryLedger(state.warehouses);
 
   // Track next free dispatch minute per eligible vehicle
   const eligibleVehicles = state.vehicles
@@ -137,72 +119,14 @@ export function generateDeterministicDispatchPlan(
       continue;
     }
 
-    const needsFloodCapable =
-      destination.accessCondition === "boat_or_amphibious" ||
-      destination.accessCondition === "high_clearance_only" ||
-      destination.accessCondition === "corridor_flooded" ||
-      destination.waterDepthCm > 55;
-
-    // Evaluate all feasible (warehouse, vehicle, route) candidates
-    let bestCandidate: {
-      warehouseId: string;
-      vehicleId: string;
-      departureOffsetMinutes: number;
-      route: NonNullable<ReturnType<typeof findShortestOpenRoute>>;
-      arrivalMinute: number;
-      homeBonus: number;
-    } | null = null;
-
-    const sortedWarehouses = [...state.warehouses].sort((a, b) =>
-      a.id.localeCompare(b.id)
+    const bestCandidate = selectBestFeasibleCandidate(
+      req,
+      destination,
+      state,
+      inventoryLedger,
+      eligibleVehicles,
+      (vehicleId) => vehicleNextFreeMin.get(vehicleId) ?? 0
     );
-
-    for (const wh of sortedWarehouses) {
-      const whStock = inventoryLedger.get(wh.id);
-      if (!whStock) continue;
-
-      const hasAnyNeededStock = req.requestedSupplies.some(
-        (s) => (whStock.get(s.category) ?? 0) > 0
-      );
-      if (!hasAnyNeededStock) continue;
-
-      for (const veh of eligibleVehicles) {
-        if (needsFloodCapable && !veh.floodFordingCapable) continue;
-
-        const route = findShortestOpenRoute(
-          wh.id,
-          destination.id,
-          state.routeSegments,
-          veh.floodFordingCapable
-        );
-        if (!route) continue;
-
-        const departureOffset = vehicleNextFreeMin.get(veh.id) ?? 0;
-        const arrivalMinute = departureOffset + route.totalDurationMinutes;
-        if (arrivalMinute > state.maxDeliveryWindowMinutes) continue;
-
-        const homeBonus = veh.homeWarehouseId === wh.id ? 0 : 1;
-
-        if (
-          !bestCandidate ||
-          arrivalMinute < bestCandidate.arrivalMinute ||
-          (arrivalMinute === bestCandidate.arrivalMinute &&
-            homeBonus < bestCandidate.homeBonus) ||
-          (arrivalMinute === bestCandidate.arrivalMinute &&
-            homeBonus === bestCandidate.homeBonus &&
-            wh.id.localeCompare(bestCandidate.warehouseId) < 0)
-        ) {
-          bestCandidate = {
-            warehouseId: wh.id,
-            vehicleId: veh.id,
-            departureOffsetMinutes: departureOffset,
-            route,
-            arrivalMinute,
-            homeBonus,
-          };
-        }
-      }
-    }
 
     if (!bestCandidate) {
       const reason = `No open connected route and compatible available vehicle found for ${destination.name} (${destination.accessCondition.replaceAll("_", " ")}, ${destination.waterDepthCm} cm).`;
@@ -220,62 +144,18 @@ export function generateDeterministicDispatchPlan(
     }
 
     const wh = warehouseMap.get(bestCandidate.warehouseId)!;
-    const veh = eligibleVehicles.find((v) => v.id === bestCandidate!.vehicleId)!;
+    const veh = eligibleVehicles.find((v) => v.id === bestCandidate.vehicleId)!;
     const whStock = inventoryLedger.get(wh.id)!;
 
-    // Pack cargo in life-safety priority order within stock & vehicle capacity
-    const orderedSupplies = [...req.requestedSupplies].sort(
-      (a, b) =>
-        SUPPLY_PRIORITY_RANK[a.category] - SUPPLY_PRIORITY_RANK[b.category]
-    );
-
-    let remainingCapacityKg = veh.maxCapacityKg;
-    let totalLoadedKg = 0;
-    const cargo: CargoLineItem[] = [];
-    const unfulfilledItems: CargoLineItem[] = [];
-
-    for (const supply of orderedSupplies) {
-      const unitWeight = state.unitWeightKgByCategory[supply.category] ?? 1;
-      const availableQty = whStock.get(supply.category) ?? 0;
-      const maxFitByWeight =
-        unitWeight > 0 ? Math.floor(remainingCapacityKg / unitWeight) : supply.quantity;
-      const allocateQty = Math.min(supply.quantity, availableQty, maxFitByWeight);
-
-      if (allocateQty > 0) {
-        whStock.set(supply.category, availableQty - allocateQty);
-        const itemWeight = allocateQty * unitWeight;
-        remainingCapacityKg -= itemWeight;
-        totalLoadedKg += itemWeight;
-
-        cargo.push({
-          category: supply.category,
-          label: supply.label,
-          quantity: allocateQty,
-          unit: supply.unit,
-          unitWeightKg: unitWeight,
-        });
-
-        warehouseAllocations.push({
-          warehouseId: wh.id,
-          warehouseCode: wh.code,
-          warehouseName: wh.name,
-          category: supply.category,
-          label: supply.label,
-          allocatedQuantity: allocateQty,
-          unit: supply.unit,
-          remainingQuantity: availableQty - allocateQty,
-        });
-      }
-
-      if (allocateQty < supply.quantity) {
-        unfulfilledItems.push({
-          category: supply.category,
-          label: supply.label,
-          quantity: supply.quantity - allocateQty,
-          unit: supply.unit,
-        });
-      }
-    }
+    const { cargo, unfulfilledItems, allocations, totalLoadedKg } =
+      packCargoForLeg(
+        req,
+        wh,
+        veh,
+        whStock,
+        state.unitWeightKgByCategory
+      );
+    warehouseAllocations.push(...allocations);
 
     if (cargo.length === 0) {
       const reason = `Vehicle ${veh.callsign} or warehouse ${wh.code} could not fit any requested units.`;

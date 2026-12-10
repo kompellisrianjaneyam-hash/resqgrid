@@ -11,6 +11,7 @@ import type {
   DisruptionEventType,
   SimulationStateSnapshot,
 } from "@/lib/simulation";
+import type { DispatchPlannerResult } from "@/lib/planner";
 import type {
   CandidateDeliveryPlan,
   VerificationResult,
@@ -26,6 +27,7 @@ interface LiveOperationsViewProps {
     plan: CandidateDeliveryPlan,
     verification: VerificationResult
   ) => void;
+  onPlanUpdated?: (plannerResult: DispatchPlannerResult) => void;
 }
 
 const CHANGE_BADGE: Record<
@@ -41,6 +43,7 @@ const CHANGE_BADGE: Record<
 export function LiveOperationsView({
   isLoading,
   onVerificationRecorded,
+  onPlanUpdated,
 }: LiveOperationsViewProps) {
   const [snapshot, setSnapshot] = useState<SimulationStateSnapshot>(() =>
     createInitialSimulationSnapshot()
@@ -53,6 +56,7 @@ export function LiveOperationsView({
     );
     setSnapshot(next);
     if (next.currentPlanResult) {
+      onPlanUpdated?.(next.currentPlanResult);
       onVerificationRecorded?.(
         next.currentPlanResult.plan,
         next.currentPlanResult.verification
@@ -75,6 +79,7 @@ export function LiveOperationsView({
     });
     setSnapshot(next);
     if (next.currentPlanResult) {
+      onPlanUpdated?.(next.currentPlanResult);
       const eventNames = next.activeEvents.map((e) => e.type).join(", ");
       const annotatedPlan: CandidateDeliveryPlan = {
         ...next.currentPlanResult.plan,

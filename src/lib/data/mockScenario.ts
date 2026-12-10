@@ -8,6 +8,7 @@ import type {
   OperationalNotification,
   PlanGuardSummary,
   SimulatedRouteOverlay,
+  SimulatedWeatherSeverity,
   Warehouse,
 } from "@/lib/types";
 
@@ -19,6 +20,18 @@ export const SCENARIO_META: DisasterScenarioMeta = {
   telemetryMode: "SIMULATED_LOCAL_FIXTURE",
   regionLabel: "Lower Kaveri-Delta Basin · Sectors N1–S4",
   lastSnapshotAt: "12:10 IST · Cycle #18",
+};
+
+export const SIMULATED_WEATHER_SEVERITY: SimulatedWeatherSeverity = {
+  scenarioId: "scn-river-basin-flood-2026",
+  floodSeverityLevel: "SEVERE_CREST",
+  rainfallRateMmHr: 42,
+  riverCrestMeters: 1.4,
+  windSpeedKts: 24,
+  closedCorridorsCount: 1,
+  advisorySummary:
+    "Simulated severe river crest (+1.4m above datum). East Causeway Bridge submerged at 140 cm; Sectors C2 & W3 require amphibious or high-clearance units.",
+  isSimulated: true,
 };
 
 export const WAREHOUSES: Warehouse[] = [

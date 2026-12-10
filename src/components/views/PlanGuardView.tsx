@@ -4,8 +4,10 @@ import { useState } from "react";
 import type { EmergencyRequest } from "@/lib/types";
 import type { PersistedDecisionReceipt } from "@/lib/firebase/receiptTypes";
 import { useCoordinatorAuth } from "@/components/auth/CoordinatorAuthProvider";
-import { generateDeterministicDispatchPlan } from "@/lib/planner";
+import { SpecialistActivityPanel } from "@/components/dashboard/SpecialistActivityPanel";
 import type { DispatchPlannerResult } from "@/lib/planner";
+import { runReliefCoordinationSwarm } from "@/lib/swarm";
+import type { SwarmCoordinationResult } from "@/lib/swarm";
 import {
   DEMO_PLAN_FIXTURES,
   VALID_FEASIBLE_PLAN,
@@ -29,6 +31,8 @@ interface PlanGuardViewProps {
     verification: VerificationResult
   ) => void;
   onPlanApprovedReceipt?: (receipt: PersistedDecisionReceipt) => void;
+  onPlanGenerated?: (plannerResult: DispatchPlannerResult) => void;
+  onSwarmCoordinated?: (swarmResult: SwarmCoordinationResult) => void;
 }
 
 const INITIAL_RESULT = verifyCandidatePlan(VALID_FEASIBLE_PLAN, {
@@ -40,6 +44,8 @@ export function PlanGuardView({
   extraRequests = [],
   onVerificationRecorded,
   onPlanApprovedReceipt,
+  onPlanGenerated,
+  onSwarmCoordinated,
 }: PlanGuardViewProps) {
   const { user, idToken, firebaseStatus, setAuthModalOpen } =
     useCoordinatorAuth();
@@ -54,6 +60,8 @@ export function PlanGuardView({
   const [result, setResult] = useState<VerificationResult>(INITIAL_RESULT);
   const [plannerResult, setPlannerResult] =
     useState<DispatchPlannerResult | null>(null);
+  const [swarmResult, setSwarmResult] =
+    useState<SwarmCoordinationResult | null>(null);
   const [batchResults, setBatchResults] = useState<
     Array<{ fixture: PlanScenarioFixture; result: VerificationResult }>
   >([]);
@@ -72,12 +80,16 @@ export function PlanGuardView({
           }
         : baseState;
 
-    const generated = generateDeterministicDispatchPlan({
+    const swarm = runReliefCoordinationSwarm({
       scenarioState,
       verifiedAt: new Date().toISOString(),
     });
+    const generated = swarm.plannerResult;
+    setSwarmResult(swarm);
     setPlannerResult(generated);
     setResult(generated.verification);
+    onSwarmCoordinated?.(swarm);
+    onPlanGenerated?.(generated);
     onVerificationRecorded?.(generated.plan, generated.verification);
   };
 
@@ -198,7 +210,7 @@ export function PlanGuardView({
               onClick={handleGenerateDispatchPlan}
               className="rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-3.5 py-2 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30"
             >
-              Generate Dispatch Plan
+              Run Swarm & Generate Plan
             </button>
             <button
               type="button"
@@ -257,6 +269,9 @@ export function PlanGuardView({
           })}
         </div>
       </section>
+
+      {/* Specialist Coordination Evidence */}
+      {swarmResult && <SpecialistActivityPanel swarmResult={swarmResult} />}
 
       {/* Generated Dispatch Plan Output */}
       {plannerResult && (

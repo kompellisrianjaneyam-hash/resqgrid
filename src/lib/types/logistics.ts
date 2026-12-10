@@ -198,3 +198,14 @@ export interface DisasterScenarioMeta {
   regionLabel: string;
   lastSnapshotAt: string;
 }
+
+export interface SimulatedWeatherSeverity {
+  scenarioId: string;
+  floodSeverityLevel: "MODERATE" | "HIGH" | "SEVERE_CREST";
+  rainfallRateMmHr: number;
+  riverCrestMeters: number;
+  windSpeedKts: number;
+  closedCorridorsCount: number;
+  advisorySummary: string;
+  isSimulated: true;
+}

@@ -1,14 +1,19 @@
 "use client";
 
 import { WAREHOUSES } from "@/lib/data";
+import type { DispatchPlannerResult } from "@/lib/planner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { LoadingPanelState, SimulatedNoticeBanner } from "@/components/ui/PanelState";
 
 interface InventoryViewProps {
   isLoading: boolean;
+  activePlanResult?: DispatchPlannerResult | null;
 }
 
-export function InventoryView({ isLoading }: InventoryViewProps) {
+export function InventoryView({
+  isLoading,
+  activePlanResult = null,
+}: InventoryViewProps) {
   return (
     <div className="space-y-5">
       <SimulatedNoticeBanner
@@ -67,6 +72,56 @@ export function InventoryView({ isLoading }: InventoryViewProps) {
             </section>
           ))}
         </div>
+      )}
+
+      {activePlanResult && (
+        <section className="rounded-xl border border-slate-800/90 bg-[#0b1324] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+            <div>
+              <h2 className="text-sm font-semibold text-white">
+                Active Plan Stock Allocations & Unmet Demand ({activePlanResult.plan.planId})
+              </h2>
+              <p className="text-xs text-slate-400">
+                Conserved allocations deducted from depot stock without over-spending
+              </p>
+            </div>
+            <StatusBadge tone={activePlanResult.unmetDemand.length > 0 ? "amber" : "emerald"}>
+              {activePlanResult.warehouseAllocations.length} Allocations ·{" "}
+              {activePlanResult.unmetDemand.length} Unmet
+            </StatusBadge>
+          </div>
+          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="space-y-1.5">
+              {activePlanResult.warehouseAllocations.map((alloc, i) => (
+                <div
+                  key={`${alloc.warehouseId}-${alloc.category}-${i}`}
+                  className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#081020] px-3 py-2 text-xs"
+                >
+                  <span className="text-slate-200">
+                    <span className="font-mono text-cyan-300">{alloc.warehouseCode}</span>{" "}
+                    {alloc.label}
+                  </span>
+                  <span className="font-mono text-slate-300 tabular-nums">
+                    -{alloc.allocatedQuantity} {alloc.unit} ({alloc.remainingQuantity} left)
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="space-y-1.5">
+              {activePlanResult.unmetDemand.map((u) => (
+                <div
+                  key={u.requestId}
+                  className="rounded-lg border border-amber-500/25 bg-amber-950/15 px-3 py-2 text-xs"
+                >
+                  <div className="font-mono font-semibold text-amber-200">
+                    {u.requestId} · {u.locationName}
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-300">{u.reason}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
       )}
     </div>
   );

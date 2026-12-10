@@ -1,7 +1,10 @@
 import type { EmergencyRequest, SupplyCategory } from "@/lib/types";
 import {
-  findShortestOpenRoute,
+  cloneInventoryLedger,
+  computeCriticalDemandCoverage,
   generateDeterministicDispatchPlan,
+  packCargoForLeg,
+  selectBestFeasibleCandidate,
   sortRequestsByPriority,
 } from "@/lib/planner";
 import type {
@@ -18,7 +21,6 @@ import {
 import type {
   AuthoritativeScenarioState,
   CandidateDeliveryPlan,
-  CargoLineItem,
   PlannedDispatchLeg,
   RouteSegmentRef,
 } from "@/lib/verifier";
@@ -29,14 +31,6 @@ import type {
   SimulationStateSnapshot,
   StabilityMetrics,
 } from "./types";
-
-const SUPPLY_PRIORITY_RANK: Record<SupplyCategory, number> = {
-  medical_kits: 0,
-  potable_water: 1,
-  emergency_rations: 2,
-  power_comms: 3,
-  shelter_blankets: 4,
-};
 
 function cloneScenarioState(
   state: AuthoritativeScenarioState
@@ -488,15 +482,7 @@ export function runStabilityAwareReplan(
   const previousPlan = previousResult.plan;
   const planId = `PLN-SIM-REV-${String(snapshot.cycle + 1).padStart(2, "0")}`;
 
-  // Prepare inventory & schedule ledgers
-  const inventoryLedger = new Map<string, Map<SupplyCategory, number>>();
-  for (const wh of state.warehouses) {
-    const stock = new Map<SupplyCategory, number>();
-    for (const item of wh.inventory) {
-      stock.set(item.category, (stock.get(item.category) ?? 0) + item.quantity);
-    }
-    inventoryLedger.set(wh.id, stock);
-  }
+  const inventoryLedger = cloneInventoryLedger(state.warehouses);
 
   const vehicleSchedule = new Map<string, Array<{ start: number; end: number }>>();
   const preservedLegs: PlannedDispatchLeg[] = [];
@@ -605,56 +591,17 @@ export function runStabilityAwareReplan(
     const dest = state.locations.find((l) => l.id === req.locationId);
     if (!dest) continue;
 
-    const needsFloodCapable =
-      dest.accessCondition === "boat_or_amphibious" ||
-      dest.accessCondition === "high_clearance_only" ||
-      dest.accessCondition === "corridor_flooded" ||
-      dest.waterDepthCm > 55;
-
-    let best: {
-      warehouseId: string;
-      vehicleId: string;
-      departureOffsetMinutes: number;
-      route: NonNullable<ReturnType<typeof findShortestOpenRoute>>;
-      arrivalMinute: number;
-    } | null = null;
-
-    for (const wh of [...state.warehouses].sort((a, b) =>
-      a.id.localeCompare(b.id)
-    )) {
-      const whStock = inventoryLedger.get(wh.id);
-      if (!whStock) continue;
-      if (!req.requestedSupplies.some((s) => (whStock.get(s.category) ?? 0) > 0)) {
-        continue;
+    const best = selectBestFeasibleCandidate(
+      req,
+      dest,
+      state,
+      inventoryLedger,
+      eligibleVehicles,
+      (vehicleId) => {
+        const slots = vehicleSchedule.get(vehicleId) ?? [];
+        return slots.length > 0 ? Math.max(...slots.map((s) => s.end)) : 0;
       }
-
-      for (const veh of eligibleVehicles) {
-        if (needsFloodCapable && !veh.floodFordingCapable) continue;
-        const route = findShortestOpenRoute(
-          wh.id,
-          dest.id,
-          state.routeSegments,
-          veh.floodFordingCapable
-        );
-        if (!route) continue;
-
-        const slots = vehicleSchedule.get(veh.id) ?? [];
-        const nextFree =
-          slots.length > 0 ? Math.max(...slots.map((s) => s.end)) : 0;
-        const arrivalMinute = nextFree + route.totalDurationMinutes;
-        if (arrivalMinute > state.maxDeliveryWindowMinutes) continue;
-
-        if (!best || arrivalMinute < best.arrivalMinute) {
-          best = {
-            warehouseId: wh.id,
-            vehicleId: veh.id,
-            departureOffsetMinutes: nextFree,
-            route,
-            arrivalMinute,
-          };
-        }
-      }
-    }
+    );
 
     if (!best) {
       const reason = `No feasible open route or compatible available vehicle for ${dest.name}.`;
@@ -670,55 +617,19 @@ export function runStabilityAwareReplan(
       continue;
     }
 
-    const wh = state.warehouses.find((w) => w.id === best!.warehouseId)!;
-    const veh = eligibleVehicles.find((v) => v.id === best!.vehicleId)!;
+    const wh = state.warehouses.find((w) => w.id === best.warehouseId)!;
+    const veh = eligibleVehicles.find((v) => v.id === best.vehicleId)!;
     const whStock = inventoryLedger.get(wh.id)!;
 
-    const orderedSupplies = [...req.requestedSupplies].sort(
-      (a, b) =>
-        SUPPLY_PRIORITY_RANK[a.category] - SUPPLY_PRIORITY_RANK[b.category]
-    );
-    let remainingCap = veh.maxCapacityKg;
-    let totalLoadedKg = 0;
-    const cargo: CargoLineItem[] = [];
-    const unfulfilledItems: CargoLineItem[] = [];
-
-    for (const s of orderedSupplies) {
-      const unitWeight = state.unitWeightKgByCategory[s.category] ?? 1;
-      const avail = whStock.get(s.category) ?? 0;
-      const maxFit = unitWeight > 0 ? Math.floor(remainingCap / unitWeight) : s.quantity;
-      const qty = Math.min(s.quantity, avail, maxFit);
-      if (qty > 0) {
-        whStock.set(s.category, avail - qty);
-        remainingCap -= qty * unitWeight;
-        totalLoadedKg += qty * unitWeight;
-        cargo.push({
-          category: s.category,
-          label: s.label,
-          quantity: qty,
-          unit: s.unit,
-          unitWeightKg: unitWeight,
-        });
-        warehouseAllocations.push({
-          warehouseId: wh.id,
-          warehouseCode: wh.code,
-          warehouseName: wh.name,
-          category: s.category,
-          label: s.label,
-          allocatedQuantity: qty,
-          unit: s.unit,
-          remainingQuantity: avail - qty,
-        });
-      }
-      if (qty < s.quantity) {
-        unfulfilledItems.push({
-          category: s.category,
-          label: s.label,
-          quantity: s.quantity - qty,
-          unit: s.unit,
-        });
-      }
-    }
+    const { cargo, unfulfilledItems, allocations, totalLoadedKg } =
+      packCargoForLeg(
+        req,
+        wh,
+        veh,
+        whStock,
+        state.unitWeightKgByCategory
+      );
+    warehouseAllocations.push(...allocations);
 
     if (cargo.length === 0) continue;
 
@@ -804,29 +715,6 @@ export function runStabilityAwareReplan(
       planId: `${planId}-FB`,
     });
   } else {
-    const totalCritical = state.requests.filter(
-      (r) => r.urgency === "critical"
-    ).length;
-    const unmetCriticalIds = new Set(
-      unmetDemand.filter((u) => u.urgency === "critical").map((u) => u.requestId)
-    );
-    const coveredCriticalIds = new Set(
-      repairedPlan.legs
-        .filter((l) => {
-          const r = state.requests.find((req) => req.id === l.requestId);
-          return r?.urgency === "critical";
-        })
-        .map((l) => l.requestId)
-    );
-
-    let fullCrit = 0;
-    let partCrit = 0;
-    for (const cid of coveredCriticalIds) {
-      if (unmetCriticalIds.has(cid)) partCrit += 1;
-      else fullCrit += 1;
-    }
-    const uncovCrit = Math.max(0, totalCritical - fullCrit - partCrit);
-
     finalResult = {
       plan: repairedPlan,
       verification: repairedVerification,
@@ -834,16 +722,11 @@ export function runStabilityAwareReplan(
       warehouseAllocations,
       deliveryRoutes,
       unmetDemand,
-      criticalDemandCoverage: {
-        totalCriticalRequests: totalCritical,
-        fullyCoveredCritical: fullCrit,
-        partiallyCoveredCritical: partCrit,
-        uncoveredCritical: uncovCrit,
-        coveragePct:
-          totalCritical > 0
-            ? Math.round(((fullCrit + partCrit * 0.5) / totalCritical) * 100)
-            : 100,
-      },
+      criticalDemandCoverage: computeCriticalDemandCoverage(
+        state.requests,
+        repairedPlan.legs,
+        unmetDemand
+      ),
       totalPlannedDeliveries: repairedPlan.legs.length,
       planningDurationMs: Math.max(1, Date.now() - startMs),
       planningWarnings,

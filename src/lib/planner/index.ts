@@ -8,6 +8,15 @@ export type {
   WarehouseAllocationSummary,
 } from "./types";
 
+export {
+  cloneInventoryLedger,
+  computeCriticalDemandCoverage,
+  packCargoForLeg,
+  requiresFloodCapableVehicle,
+  selectBestFeasibleCandidate,
+  SUPPLY_PRIORITY_RANK,
+} from "./allocation";
+export type { FeasibleCandidate, PackedLegCargo } from "./allocation";
 export { findShortestOpenRoute } from "./router";
 export type { ShortestRouteResult } from "./router";
 export {

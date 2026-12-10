@@ -74,10 +74,21 @@ export async function POST(request: Request) {
     }
 
     const receipt: PersistedDecisionReceipt = {
-      ...(parsed.data as Omit<
-        PersistedDecisionReceipt,
-        "scenarioVersion" | "coordinatorApproval" | "storageSource"
-      >),
+      receiptId: parsed.data.receiptId,
+      planId: parsed.data.planId,
+      verificationId: parsed.data.verificationId,
+      timestamp: parsed.data.timestamp,
+      candidatePlanRef: parsed.data.candidatePlanRef,
+      outcome: parsed.data.outcome,
+      passedChecks: parsed.data.passedChecks,
+      totalChecksCount: parsed.data.totalChecksCount,
+      violations: parsed.data.violations.map((v) => ({
+        code: v.code as PersistedDecisionReceipt["violations"][number]["code"],
+        severity: v.severity,
+        affectedEntity: v.affectedEntity,
+        message: v.message,
+      })),
+      summary: parsed.data.summary,
       scenarioVersion: SCENARIO_VERSION,
       coordinatorApproval: null,
       storageSource: "firestore",

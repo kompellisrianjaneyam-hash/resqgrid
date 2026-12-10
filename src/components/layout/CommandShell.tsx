@@ -7,6 +7,8 @@ import type {
   OperationalNotification,
 } from "@/lib/types";
 import { INITIAL_NOTIFICATIONS, SCENARIO_META } from "@/lib/data";
+import type { DispatchPlannerResult } from "@/lib/planner";
+import type { SwarmCoordinationResult } from "@/lib/swarm";
 import { buildPersistedReceiptRecord } from "@/lib/firebase/receiptTypes";
 import type { PersistedDecisionReceipt } from "@/lib/firebase/receiptTypes";
 import { VALID_FEASIBLE_PLAN, verifyCandidatePlan } from "@/lib/verifier";
@@ -52,6 +54,10 @@ function CommandShellInner() {
   const [validatedIntakeRequests, setValidatedIntakeRequests] = useState<
     EmergencyRequest[]
   >([]);
+  const [activePlanResult, setActivePlanResult] =
+    useState<DispatchPlannerResult | null>(null);
+  const [swarmResult, setSwarmResult] =
+    useState<SwarmCoordinationResult | null>(null);
 
   const { idToken, firebaseStatus } = useCoordinatorAuth();
   const serverReady = Boolean(firebaseStatus?.serverConfigured);
@@ -146,6 +152,10 @@ function CommandShellInner() {
           <OverviewView
             isLoading={isSimulatingLoad}
             onNavigate={setActiveSection}
+            validatedIntakeRequests={validatedIntakeRequests}
+            activePlanResult={activePlanResult}
+            receipts={receipts}
+            swarmResult={swarmResult}
           />
         );
       case "live-operations":
@@ -153,6 +163,7 @@ function CommandShellInner() {
           <LiveOperationsView
             isLoading={isSimulatingLoad}
             onVerificationRecorded={handleRecordVerification}
+            onPlanUpdated={setActivePlanResult}
           />
         );
       case "emergency-requests":
@@ -164,9 +175,19 @@ function CommandShellInner() {
           />
         );
       case "inventory":
-        return <InventoryView isLoading={isSimulatingLoad} />;
+        return (
+          <InventoryView
+            isLoading={isSimulatingLoad}
+            activePlanResult={activePlanResult}
+          />
+        );
       case "fleet-management":
-        return <FleetView isLoading={isSimulatingLoad} />;
+        return (
+          <FleetView
+            isLoading={isSimulatingLoad}
+            activePlanResult={activePlanResult}
+          />
+        );
       case "planguard":
         return (
           <PlanGuardView
@@ -174,6 +195,8 @@ function CommandShellInner() {
             extraRequests={validatedIntakeRequests}
             onVerificationRecorded={handleRecordVerification}
             onPlanApprovedReceipt={handleReceiptAdded}
+            onPlanGenerated={setActivePlanResult}
+            onSwarmCoordinated={setSwarmResult}
           />
         );
       case "decision-receipts":
